@@ -178,14 +178,12 @@ const g=$('#eb');g.textContent='⚙️';g.style.opacity=1;if(ST.locked)g.style.d
 const old=buildPanel;
 buildPanel=()=>{const p=$('#ap'),first=!p.dataset.b;old();if(!first)return;
 $('#fp').remove();$('#fc').remove();$('#fs').parentNode.remove();
-const x=document.createElement('div');x.innerHTML='<label>🔐 مفتاح رفع الأغنية<input type="password" id="xkey" placeholder="مفتاح الرفع الذي وضعته في الخادم" autocomplete="off"></label><label>🎵 الأغنية (ترفع للجميع)<input type="file" id="xa" accept="audio/*"></label><label>📷 الصورة الأولى<input type="file" id="x0" accept="image/*"></label><label>📷 الصورة الثانية<input type="file" id="x1" accept="image/*"></label><label>لون الخلفية <input type="color" id="xb" value="#835c74"></label><label>لون الظرف <input type="color" id="xp" value="#f4e1cc"></label><button class="sb" id="xs">💾 حفظ نسختي</button> <button class="sb" id="xl">🎁 حفظ نسخة لها (بدون أزرار تعديل)</button>';
+const x=document.createElement('div');x.innerHTML='<label>🎵 الأغنية (ترفع للجميع)<input type="file" id="xa" accept="audio/*"></label><label>📷 الصورة الأولى<input type="file" id="x0" accept="image/*"></label><label>📷 الصورة الثانية<input type="file" id="x1" accept="image/*"></label><label>لون الخلفية <input type="color" id="xb" value="#835c74"></label><label>لون الظرف <input type="color" id="xp" value="#f4e1cc"></label><button class="sb" id="xs">💾 حفظ نسختي</button> <button class="sb" id="xl">🎁 حفظ نسخة لها (بدون أزرار تعديل)</button>';
 p.querySelector('h4').after(x);
-$('#xkey').value=sessionStorage.getItem('songUploadKey')||'';
-$('#xkey').onchange=()=>sessionStorage.setItem('songUploadKey',$('#xkey').value.trim());
-$('#xa').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await uploadSharedSong(f,$('#xkey').value.trim());$('#fm').textContent='تم رفع الأغنية للجميع ✓'}catch(err){$('#fm').textContent='فشل الرفع: '+err.message}};
+$('#xa').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await uploadSharedSong(f);$('#fm').textContent='تم رفع الأغنية للجميع ✓'}catch(err){$('#fm').textContent='فشل الرفع: '+err.message}};
 [0,1].forEach(i=>$('#x'+i).onchange=e=>{cur=i;$('#pf2').onchange(e)});
-$('#xb').oninput=e=>{(ST.colors=ST.colors||{}).bg=e.target.value;color()};$('#xp').oninput=e=>{(ST.colors=ST.colors||{}).pk=e.target.value;color()};
-const save=lock=>{ST.locked=lock;const h=ORIGINAL.replace(/(<script type="application\/json" id="state">)[\s\S]*?(<\/script>)/,(m,a,b)=>a+JSON.stringify(ST).replace(/</g,'\\u003c')+b);const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([h],{type:'text/html'}));l.download=lock?'lilhabiba.html':'nuskhati.html';l.click();ST.locked=false;$('#fm').textContent='تم الحفظ في التنزيلات'};
+$('#xb').oninput=e=>{(ST.colors=ST.colors||{}).bg=e.target.value;color();queueCloudSave()};$('#xp').oninput=e=>{(ST.colors=ST.colors||{}).pk=e.target.value;color();queueCloudSave()};
+const save=async lock=>{await cloudSave();};
 $('#xs').onclick=()=>save(false);$('#xl').onclick=()=>save(true)};
 g.onclick=()=>{admin=true;buildPanel()};
 /* love game */
@@ -202,16 +200,10 @@ gm.hidden=true;$('#win').hidden=false}};
 $('#again').onclick=()=>{n=0;$('#win').hidden=true;gm.hidden=false;ask()};
 if(!ST.locked)document.querySelectorAll('[data-k=gt],[data-k=gw]').forEach(el=>el.contentEditable=true);
 ask();
-/* autosave */
+/* Firebase cloud load + autosave */
 if(!ST.locked){
-const db=new Promise((ok,no)=>{const q=indexedDB.open('habibti',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-const warn=()=>alert('الحفظ التلقائي ما يشتغل بهذا المتصفح. استخدم زر «حفظ نسختي».');
-let timer,ready=false;
-const keep=()=>{if(!ready)return;clearTimeout(timer);timer=setTimeout(async()=>{try{ST.since=sinceEl.value;const t=(await db).transaction('s','readwrite');t.objectStore('s').put(ST,'st');t.onerror=t.onabort=warn}catch(e){warn()}},500)};
-db.then(d=>{const q=d.transaction('s').objectStore('s').get('st');q.onsuccess=()=>{const v=q.result;if(v){Object.assign(ST.texts,v.texts);(v.photos||[]).forEach((x,i)=>{if(x)ST.photos[i]=x});ST.song=v.song;ST.since=v.since;ST.colors=v.colors;
-document.querySelectorAll('[data-k]').forEach(el=>{const x=ST.texts[el.dataset.k];if(x)el.textContent=x});syncName();paint();color();sinceEl.value=ST.since||'';tick();
-if(ST.song){setSong(ST.song);au.pause();want=false}}ready=true}}).catch(warn);
-['input','change'].forEach(ev=>document.addEventListener(ev,()=>{keep();setTimeout(keep,1500);setTimeout(keep,5000)}));
+ window.firebaseCloudReady.then(async f=>{try{const snap=await f.getDoc(f.doc(f.db,'siteSettings','main'));if(snap.exists()){const v=snap.data();ST=Object.assign(ST,v,{texts:{...(ST.texts||{}),...(v.texts||{})},photos:v.photos||ST.photos||[]});document.querySelectorAll('[data-k]').forEach(el=>{const x=ST.texts[el.dataset.k];if(x)el.textContent=x});syncName();paint();color();sinceEl.value=ST.since||'';tick();if(ST.song){setSong(ST.song);au.pause();want=false}}window.markFirebaseCloudReady();if(!snap.exists())window.queueFirebaseCloudSave()}catch(e){console.error(e);const m=document.querySelector('#fm');if(m)m.textContent='تعذّر الاتصال بقاعدة Firebase: '+(e.message||'تحققي من قواعد Firestore')}});
+ ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)ST.texts[k]=e.target.textContent;if(e.target.id==='fd')ST.since=e.target.value;window.queueFirebaseCloudSave()}));
 }
 });
 </script>
@@ -220,6 +212,14 @@ const ORIGINAL='<!DOCTYPE html>\n'+document.documentElement.outerHTML;let ST={te
 const CONFIG={songUrl:ST.song,songTitle:"أغنيتنا ♡",photos:ST.photos,since:ST.since};
 const $=s=>document.querySelector(s);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+/* Firebase: shared cloud settings and media */
+const firebaseConfig={apiKey:"AIzaSyAYnI-C48LGARu1NbHeURgOYGPruWWwJpA",authDomain:"eabd-alrahim.firebaseapp.com",projectId:"eabd-alrahim",storageBucket:"eabd-alrahim.firebasestorage.app",messagingSenderId:"664442098070",appId:"1:664442098070:web:b25d85b71c96d664514db7",measurementId:"G-EYTBQBEXM9"};
+const firebaseReady=(async()=>{const [a,d,st,an]=await Promise.all([import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js'),import('https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js'),import('https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js')]);const app=a.initializeApp(firebaseConfig);try{an.getAnalytics(app)}catch(e){}return {db:d.getFirestore(app),storage:st.getStorage(app),...d,...st}})();
+let cloudReady=false,cloudTimer=null,cloudBusy=false;
+async function cloudSave(){if(!cloudReady||cloudBusy)return;cloudBusy=true;try{const f=await firebaseReady;const data={...ST,updatedAt:Date.now(),photos:[...(ST.photos||[])]};for(let i=0;i<data.photos.length;i++){const v=data.photos[i];if(typeof v==='string'&&v.startsWith('data:')){const blob=await(await fetch(v)).blob();const r=f.ref(f.storage,`site-media/photo-${i}-${Date.now()}`);await f.uploadBytes(r,blob);data.photos[i]=await f.getDownloadURL(r);ST.photos[i]=data.photos[i]}}if(typeof data.song==='string'&&data.song.startsWith('data:')){const blob=await(await fetch(data.song)).blob();const r=f.ref(f.storage,`site-media/song-${Date.now()}`);await f.uploadBytes(r,blob);data.song=await f.getDownloadURL(r);ST.song=data.song}await f.setDoc(f.doc(f.db,'siteSettings','main'),data);const m=document.querySelector('#fm');if(m)m.textContent='تم حفظ التعديلات على الموقع للجميع ✓'}catch(e){console.error(e);const m=document.querySelector('#fm');if(m)m.textContent='تعذّر الحفظ السحابي: '+(e.message||'تحققي من قواعد Firebase')}finally{cloudBusy=false}}
+function queueCloudSave(){if(!cloudReady)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudSave,900)}
+window.firebaseCloudReady=firebaseReady;window.firebaseCloudSave=cloudSave;window.queueFirebaseCloudSave=queueCloudSave;window.markFirebaseCloudReady=()=>{cloudReady=true};
+
 /* petals */
 for(let i=0;i<12;i++){const p=document.createElement('i');p.className='pt';p.style.cssText=`left:${Math.random()*100}%;animation-duration:${9+Math.random()*9}s;animation-delay:${-Math.random()*14}s;transform:scale(${.6+Math.random()*.7})`;$('#bg').appendChild(p)}
 /* texts */
@@ -252,8 +252,8 @@ $('#gb').onclick=()=>$('#set').classList.toggle('show');
 $('#go').onclick=()=>{const u=$('#url').value.trim();if(!u)return;ls.set('wish-song',u);setSong(u)};
 $('#fb').onclick=()=>$('#af').click();
 $('#af').onchange=async e=>{const f=e.target.files[0];if(!f)return;const key=sessionStorage.getItem('songUploadKey')||'';if(!key){msg('لرفع أغنية تظهر على كل الأجهزة، أدخلي مفتاح الرفع من لوحة التحكم أولاً.');setSong(URL.createObjectURL(f),f.name.replace(/\.[^.]+$/,''));return}try{await uploadSharedSong(f,key);msg('تم رفع الأغنية المشتركة ✓')}catch(err){msg('فشل الرفع: '+err.message)}};
-async function uploadSharedSong(file,key){if(!key)throw new Error('أدخلي مفتاح الرفع أولاً');const fd=new FormData();fd.append('song',file);const res=await fetch('/api/song',{method:'POST',headers:{'x-upload-key':key},body:fd});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||'تعذر الاتصال بالخادم');const url=data.url||'/api/song/latest';ST.song=url;setSong(url,file.name.replace(/\.[^.]+$/,''));return data}
-async function loadSharedSong(){try{const res=await fetch('/api/song/latest',{cache:'no-store'});if(res.ok){const data=await res.json();if(data&&data.url){ST.song=data.url;setSong(data.url,data.title||'أغنيتنا ♡')}}}catch(e){console.info('Shared song service is not connected yet')}}
+async function uploadSharedSong(file,key){const f=await firebaseReady;const r=f.ref(f.storage,`site-media/song-${Date.now()}-${file.name.replace(/[^a-z0-9._-]/gi,'_')}`);await f.uploadBytes(r,file);const url=await f.getDownloadURL(r);ST.song=url;setSong(url,file.name.replace(/\.[^.]+$/,''));await cloudSave();return {url}}
+async function loadSharedSong(){try{const f=await firebaseReady;const snap=await f.getDoc(f.doc(f.db,'siteSettings','main'));const data=snap.exists()?snap.data():null;if(data&&data.song){ST.song=data.song;setSong(data.song,'أغنيتنا ♡')}}catch(e){console.info('Firebase song load pending',e)}}
 loadSharedSong();
 const song=CONFIG.songUrl;
 const YID=(String(song).match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/)||[])[1];
